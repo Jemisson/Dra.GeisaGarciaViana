@@ -1,17 +1,18 @@
 # frozen_string_literal: true
 
-require 'mina/bundler'
+Fixnum = Integer unless Object.const_defined?(:Fixnum)
+Bignum = Integer unless Object.const_defined?(:Bignum)
+
 require 'mina/rails'
 require 'mina/git'
 require 'mina/rvm'
 
-# set :rvm_path, '/usr/james/.rvm/scripts/rvm'
-# set :ruby_version, '3.0.0'
+set :ruby_version, 'ruby-3.4.1'
 
 # Repository project
-set :application_name, 'dra_geisa'
-set :domain, '108.181.224.45'
-set :deploy_to, '/home/production/dra_geisa'
+set :application_name, 'geisa-site'
+set :domain, '179.197.76.210'
+set :deploy_to, '/home/production/geisa-site'
 set :repository, 'git@github.com:Jemisson/Dra.GeisaGarciaViana.git'
 set :branch, 'master'
 set :user, 'production'
@@ -20,17 +21,24 @@ set :forward_agent, true
 set :rails_env, 'production'
 
 task :remote_environment do
-  invoke :'rvm:use[ruby-3.0.0]'
+  invoke :"rvm:use[#{fetch(:ruby_version)}]"
+end
+
+task :bundle_install_fixed do
+  queue! %(bundle config set --local deployment true)
+  queue! %(bundle config set --local path "#{deploy_to}/shared/bundle")
+  queue! %(bundle config set --local without "development test")
+  queue! %(bundle install --jobs 4 --retry 3)
 end
 
 task setup: :remote_environment do
   queue! %(mkdir -p "#{deploy_to}/shared/log")
   queue! %(chmod g+rx,u+rwx "#{deploy_to}/shared/log")
 
-  queue! %(mkdir -p "#{deploy_to}/storage")
-  queue! %(chmod g+rx,u+rwx "#{deploy_to}/storage")
+  queue! %(mkdir -p "#{deploy_to}/shared/storage")
+  queue! %(chmod g+rx,u+rwx "#{deploy_to}/shared/storage")
 
-  queue! %(touch "#{deploy_to}/storage/index.html")
+  queue! %(touch "#{deploy_to}/shared/storage/index.html")
 
   queue! %(mkdir -p "#{deploy_to}/shared/config")
   queue! %(chmod g+rx,u+rwx "#{deploy_to}/shared/config")
@@ -40,6 +48,9 @@ task setup: :remote_environment do
 
   queue! %(mkdir -p "#{deploy_to}/shared/tmp")
   queue! %(chmod g+rx,u+rwx "#{deploy_to}/shared/tmp")
+
+  queue! %(mkdir -p "#{deploy_to}/shared/tmp/pids")
+  queue! %(chmod g+rx,u+rwx "#{deploy_to}/shared/tmp/pids")
 
   queue! %(touch "#{deploy_to}/shared/config/database.yml")
   queue  %(echo "-----> Be sure to edit 'shared/config/database.yml'.")
@@ -56,9 +67,10 @@ task deploy: :remote_environment do
   deploy do
     invoke :'git:clone'
     invoke :'deploy:link_shared_paths'
-    invoke :'bundle:install'
+    invoke :bundle_install_fixed
     invoke :'rails:db_migrate'
     invoke :'rails:assets_precompile'
+    invoke :'deploy:cleanup'
 
     to :launch do
       queue %(echo -n '-----> Creating new restart.txt: ')
@@ -69,41 +81,34 @@ end
 
 # Server Production
 task :production do
-  set :rails_env, 'production'
-  set :user, 'production'
-  set :domain, '108.181.224.45'
-  set :deploy_to, '/home/production/dra_geisa'
-  set :branch, 'master'
+  set :rails_env, ENV.fetch('PRODUCTION_RAILS_ENV', 'production')
+  set :user, ENV.fetch('PRODUCTION_DEPLOY_USER', 'production')
+  set :domain, ENV.fetch('PRODUCTION_DEPLOY_HOST', '179.197.76.210')
+  set :port, ENV.fetch('PRODUCTION_DEPLOY_PORT', '22')
+  set :deploy_to, ENV.fetch('PRODUCTION_DEPLOY_TO', '/home/production/geisa-site')
+  set :branch, ENV.fetch('PRODUCTION_DEPLOY_BRANCH', 'master')
 end
 
-# Server staging
-# task :staging do
-#   set :rails_env, 'staging'
-#   set :user, 'development'
-#   set :domain, '108.181.224.45'
-#   set :deploy_to, '/home/development/dra_geisa'
-#   set :branch, 'master'
-# end
-
-# Server preview
-# task :preview do
-#   set :rails_env, 'preview'
-#   set :user, 'development'
-#   set :domain, '108.181.224.45'
-#   set :deploy_to, '/home/development/dra_geisa'
-#   set :branch, 'staging'
-# end
+# Server Staging
+task :staging do
+  set :rails_env, ENV.fetch('STAGING_RAILS_ENV', 'staging')
+  set :user, ENV.fetch('STAGING_DEPLOY_USER', 'staging')
+  set :domain, ENV.fetch('STAGING_DEPLOY_HOST', '179.199.128.118')
+  set :port, ENV.fetch('STAGING_DEPLOY_PORT', '22')
+  set :deploy_to, ENV.fetch('STAGING_DEPLOY_TO', '/home/staging/geisa-site')
+  set :branch, ENV.fetch('STAGING_DEPLOY_BRANCH', 'master')
+end
 
 # Fix
 set :term_mode, nil
 
-set :shared_paths, ['public/uploads', 'config/database.yml', 'log', 'tmp', 'config/application.yml', 'config/secrets.yml']
+set :shared_paths, ['public/uploads', 'config/database.yml', 'log', 'tmp', 'storage', 'config/application.yml', 'config/secrets.yml']
 
 # Show logs
 desc 'Show logs rails.'
 task 'logs:rails': :remote_environment do
   queue 'echo "Contents of the log file are as follows:"'
-  queue "tail -f #{deploy_to}/shared/log/production.log"
+  queue "tail -f #{deploy_to}/shared/log/#{fetch(:rails_env)}.log"
 end
 
 desc 'Show logs Nginx.'
